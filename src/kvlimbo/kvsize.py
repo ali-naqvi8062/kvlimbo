@@ -1,6 +1,4 @@
-import json
 from dataclasses import dataclass
-from pathlib import Path
 
 DTYPE_BYTES = {"float32": 4, "float16": 2, "bfloat16": 2, "fp8": 1}
 
@@ -29,7 +27,3 @@ def kv_shape_from_config(config: dict) -> KVShape:
         num_kv_heads=config.get("num_key_value_heads") or num_heads,
         head_dim=config.get("head_dim") or config["hidden_size"] // num_heads,
     )
-
-
-def load_config(path: str | Path) -> dict:
-    return json.loads(Path(path).read_text())
