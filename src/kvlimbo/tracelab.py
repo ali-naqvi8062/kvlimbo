@@ -14,6 +14,7 @@ _OUTPUT_EVENTS = {"reasoning", "text", "tool_call"}
 
 @dataclass(frozen=True)
 class _Round:
+    id: str
     input_tokens: int
     output_tokens: int
     cached_tokens: int
@@ -52,6 +53,7 @@ def _parse_round(row: dict) -> _Round | None:
         tools.append(ToolCall(t["tool_name"], None if ms is None else ms / 1000))
 
     return _Round(
+        id=row["round_id"],
         input_tokens=row["input_tokens_total"],
         output_tokens=row["output_tokens"],
         cached_tokens=row["prefix_tokens"],
@@ -83,6 +85,21 @@ def _to_step(prev: _Round | None, cur: _Round) -> Step:
     )
 
 
+def _drop_copies(rounds: dict[str, dict[int, _Round]]) -> None:
+    """Remove calls that a resumed or forked session copied from its parent.
+
+    Codex replays the copies with new timestamps, so the earliest is the real one.
+    """
+    owner: dict[str, tuple[float, str]] = {}
+    for sid, by_index in rounds.items():
+        for r in by_index.values():
+            if r.id not in owner or r.first_output < owner[r.id][0]:
+                owner[r.id] = (r.first_output, sid)
+    for sid, by_index in rounds.items():
+        for i in [i for i, r in by_index.items() if owner[r.id][1] != sid]:
+            del by_index[i]
+
+
 def load_tracelab(path: str | Path) -> list[Session]:
     """Load the normalized JSONL release, gzipped or not."""
     path = Path(path)
@@ -101,6 +118,8 @@ def load_tracelab(path: str | Path) -> list[Session]:
             if parsed:
                 session[row["round_index"]] = parsed
                 agents[row["session_id"]] = row["provider"]
+
+    _drop_copies(rounds)
 
     sessions = []
     for sid, by_index in rounds.items():

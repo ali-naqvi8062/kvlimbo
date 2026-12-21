@@ -30,6 +30,7 @@ def row(index, events, tools=(), session="s1", tokens=1000, **kw):
         "provider": "claude",
         "session_id": session,
         "round_index": index,
+        "round_id": f"{session}-{index}",
         "input_tokens_total": tokens,
         "prefix_tokens": 800,
         "output_tokens": 50,
@@ -139,3 +140,26 @@ def test_gzip(tmp_path):
     with gzip.open(path, "wt", encoding="utf-8") as f:
         f.write(json.dumps(FIRST) + "\n")
     assert len(load_tracelab(path)) == 1
+
+
+def test_forked_session_keeps_only_its_own_calls(tmp_path):
+    second = row(1, [event("tool_result", 15, "a"), event("text", 20)])
+    rows = [
+        FIRST,
+        second,
+        {**FIRST, "session_id": "fork"},
+        {**second, "session_id": "fork"},
+        row(2, [event("user_message", 50), event("text", 55)], session="fork"),
+        {**FIRST, "session_id": "copy"},
+    ]
+    parent, fork = load(tmp_path, rows)
+    assert (parent.id, len(parent.steps)) == ("s1", 2)
+    assert (fork.id, len(fork.steps)) == ("fork", 1)
+
+
+def test_earliest_copy_wins(tmp_path):
+    replayed = row(0, [event("user_message", 100), event("text", 101)], session="replay", round_id="s1-0")
+    rows = [replayed, row(1, [event("user_message", 110), event("text", 111)], session="replay"), FIRST]
+    sessions = {s.id: s for s in load(tmp_path, rows)}
+    assert len(sessions["replay"].steps) == 1
+    assert sessions["s1"].steps[0].tools[0].name == "Bash"

@@ -46,6 +46,7 @@ def trace_row(index, events, tools=()):
         "provider": "claude",
         "session_id": "s1",
         "round_index": index,
+        "round_id": f"r{index}",
         "input_tokens_total": 1000,
         "prefix_tokens": 0,
         "output_tokens": 24,
