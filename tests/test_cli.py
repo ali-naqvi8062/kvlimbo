@@ -1,6 +1,6 @@
 import json
 
-from kvlimbo.cli import fmt_bytes, main
+from kvlimbo.cli import fmt_bytes, fmt_duration, main
 
 LLAMA_31_8B = {
     "hidden_size": 4096,
@@ -32,3 +32,52 @@ def test_kv_size_mla_is_an_error(tmp_path, capsys):
 
     assert main(["kv-size", str(cfg)]) == 1
     assert "MLA" in capsys.readouterr().err
+
+
+def test_fmt_duration():
+    assert fmt_duration(0.123) == "0.12s"
+    assert fmt_duration(45) == "45s"
+    assert fmt_duration(150) == "2.5m"
+    assert fmt_duration(3600 * 1449) == "1,449.0h"
+
+
+def trace_row(index, events, tools=()):
+    return {
+        "provider": "claude",
+        "session_id": "s1",
+        "round_index": index,
+        "input_tokens_total": 1000,
+        "prefix_tokens": 0,
+        "output_tokens": 24,
+        "timing_events": [{"event_type": k, "timestamp": f"2026-01-01T00:00:{s:02d}Z"} for k, s in events],
+        "tools": list(tools),
+    }
+
+
+def write_trace(path):
+    bash = {
+        "tool_name": "Bash",
+        "tool_call_id": "a",
+        "result_at": "2026-01-01T00:00:25Z",
+        "tool_wall_latency_ms": 20000,
+    }
+    rows = [
+        trace_row(0, [("user_message", 0), ("tool_call", 5)], [bash]),
+        trace_row(1, [("text", 30)]),
+    ]
+    path.write_text("\n".join(json.dumps(r) for r in rows))
+    return str(path)
+
+
+def test_analyze(tmp_path, capsys):
+    assert main(["analyze", write_trace(tmp_path / "trace.jsonl")]) == 0
+    out = capsys.readouterr().out
+    assert "1 sessions, 2 steps" in out
+    assert "tool running" in out
+    assert "Bash" in out
+    assert "20s" in out
+
+
+def test_analyze_missing_file(tmp_path, capsys):
+    assert main(["analyze", str(tmp_path / "nope.jsonl")]) == 1
+    assert "nope.jsonl" in capsys.readouterr().err
