@@ -1,3 +1,4 @@
+from bisect import bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
@@ -8,6 +9,9 @@ from .trace import Gap
 ASKS_USER = {"AskUserQuestion", "ExitPlanMode", "request_user_input"}
 
 Kind = Literal["tool", "question", "user"]
+
+# upper edges in seconds, the last bucket is open
+WAIT_BUCKETS = (1, 10, 60, 300, 3600)
 
 
 @dataclass(frozen=True)
@@ -63,3 +67,42 @@ def waits_by_tool(gaps: Iterable[Gap]) -> list[WaitStats]:
         if gap_kind(gap) == "tool":
             groups.setdefault(slowest_tool(gap) or "unknown", []).append(gap.duration_s)
     return _wait_stats(groups)
+
+
+@dataclass(frozen=True)
+class IdleBucket:
+    min_s: float
+    max_s: float | None
+    count: int
+    byte_seconds: float  # KV size times how long it sat there
+
+
+def idle_kv(
+    gaps: Iterable[Gap],
+    bytes_per_token: int,
+    max_context: int | None = None,
+    kind: Kind = "tool",
+) -> list[IdleBucket]:
+    """KV memory held through gaps of one kind, split by how long they last.
+
+    Assumes the whole context stays resident for the full gap. Traces come from
+    models with long contexts, so cap it at what the target model can hold.
+    """
+    counts = [0] * (len(WAIT_BUCKETS) + 1)
+    totals = [0.0] * (len(WAIT_BUCKETS) + 1)
+    for gap in gaps:
+        if gap_kind(gap) != kind:
+            continue
+        tokens = gap.context_tokens if max_context is None else min(gap.context_tokens, max_context)
+        i = bisect_right(WAIT_BUCKETS, gap.duration_s)
+        counts[i] += 1
+        totals[i] += tokens * bytes_per_token * gap.duration_s
+
+    edges = [0, *WAIT_BUCKETS, None]
+    return [IdleBucket(lo, hi, c, t) for lo, hi, c, t in zip(edges, edges[1:], counts, totals)]
+
+
+def top_share(values: list[float], fraction: float) -> float:
+    """Share of the total held by the largest values, at least one of them."""
+    n = max(1, round(len(values) * fraction))
+    return sum(sorted(values, reverse=True)[:n]) / sum(values)

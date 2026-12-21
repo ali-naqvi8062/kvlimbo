@@ -2,9 +2,9 @@ import argparse
 import sys
 from dataclasses import replace
 
-from .analyze import WaitStats, waits_by_kind, waits_by_tool
+from .analyze import IdleBucket, WaitStats, idle_kv, top_share, waits_by_kind, waits_by_tool
 from .hub import get_config
-from .kvsize import DTYPE_BYTES, kv_shape_from_config
+from .kvsize import DTYPE_BYTES, kv_shape_from_config, max_context
 from .tracelab import load_tracelab
 
 KIND_LABELS = {"tool": "tool running", "question": "tool asking the user", "user": "next user message"}
@@ -33,6 +33,23 @@ def print_waits(title: str, stats: list[WaitStats]) -> None:
         print(f"{s.name[:23]:<24}{s.count:>9,}{times}{fmt_duration(s.total_s):>11}")
 
 
+def print_idle(buckets: list[IdleBucket]) -> None:
+    gib_hours = [b.byte_seconds / 1024**3 / 3600 for b in buckets]
+    count = sum(b.count for b in buckets)
+    total = sum(gib_hours)
+    print(f"{'wait':<24}{'count':>9}{'% waits':>9}{'GiB-hours':>12}{'% idle':>9}")
+    for b, gh in zip(buckets, gib_hours):
+        label = f"over {fmt_edge(b.min_s)}" if b.max_s is None else f"{fmt_edge(b.min_s)} to {fmt_edge(b.max_s)}"
+        print(f"{label:<24}{b.count:>9,}{b.count / count:>9.1%}{gh:>12,.1f}{gh / total:>9.1%}")
+    print(f"{'total':<24}{count:>9,}{'':>9}{total:>12,.1f}")
+
+
+def fmt_edge(s: float) -> str:
+    if s < 60:
+        return f"{s}s"
+    return f"{s // 60}m" if s < 3600 else f"{s // 3600}h"
+
+
 def cmd_kv_size(args: argparse.Namespace) -> int:
     shape = kv_shape_from_config(get_config(args.model))
     per_token = shape.bytes_per_token(args.dtype)
@@ -46,6 +63,10 @@ def cmd_kv_size(args: argparse.Namespace) -> int:
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
+    # before the trace, which takes a while to load
+    config = get_config(args.model) if args.model else None
+    per_token = kv_shape_from_config(config).bytes_per_token(args.dtype) if config else None
+
     sessions = load_tracelab(args.trace)
     gaps = [g for s in sessions for g in s.gaps()]
     print(f"{len(sessions):,} sessions, {sum(len(s.steps) for s in sessions):,} steps")
@@ -53,6 +74,19 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     kinds = [replace(s, name=KIND_LABELS[s.name]) for s in waits_by_kind(gaps)]
     print_waits("waiting for", kinds)
     print_waits("tool", waits_by_tool(gaps)[: args.top])
+
+    if config:
+        limit = args.max_context or max_context(config)
+        cap = f", context capped at {limit:,} tokens" if limit else ""
+        print(f"\nKV cache idle while tools run: {args.model}, {args.dtype}{cap}")
+        buckets = idle_kv(gaps, per_token, limit)
+        if not any(b.byte_seconds for b in buckets):
+            print("no tool waits")
+            return 0
+        print_idle(buckets)
+
+        per_session = [sum(b.byte_seconds for b in idle_kv(s.gaps(), per_token, limit)) for s in sessions]
+        print(f"the top 1% of sessions account for {top_share(per_session, 0.01):.0%}")
     return 0
 
 
@@ -69,6 +103,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("analyze", help="how long agents wait between LLM calls in a trace")
     p.add_argument("trace", help="TraceLab JSONL file, gzipped or not")
     p.add_argument("--top", type=int, default=10, help="number of tools to list")
+    p.add_argument("--model", help="also size the idle KV cache for this model")
+    p.add_argument("--dtype", default="bfloat16", choices=sorted(DTYPE_BYTES))
+    p.add_argument("--max-context", type=int, help="context cap in tokens (default: the model's limit)")
     p.set_defaults(func=cmd_analyze)
 
     args = parser.parse_args(argv)

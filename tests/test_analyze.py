@@ -1,6 +1,6 @@
 import pytest
 
-from kvlimbo.analyze import gap_kind, percentile, waits_by_kind, waits_by_tool
+from kvlimbo.analyze import gap_kind, idle_kv, percentile, top_share, waits_by_kind, waits_by_tool
 from kvlimbo.trace import Gap, ToolCall
 
 
@@ -50,3 +50,34 @@ def test_waits_by_tool():
 def test_no_gaps():
     assert waits_by_kind([]) == []
     assert waits_by_tool([]) == []
+
+
+def test_idle_kv_buckets():
+    gaps = [
+        gap(0.5, ("Read", 0.5)),
+        gap(1, ("Read", 1)),
+        gap(7200, ("Bash", 7200)),
+        gap(100, trigger="user"),
+        gap(100, ("AskUserQuestion", 100)),
+    ]
+    buckets = idle_kv(gaps, bytes_per_token=2)
+    assert [(b.min_s, b.max_s) for b in buckets][:2] == [(0, 1), (1, 10)]
+    assert buckets[-1].max_s is None
+    assert [b.count for b in buckets] == [1, 1, 0, 0, 0, 1]
+    assert [b.byte_seconds for b in buckets] == [1000, 2000, 0, 0, 0, 14_400_000]
+
+
+def test_idle_kv_caps_context():
+    gaps = [gap(10, ("Bash", 10), context=5000), gap(10, ("Bash", 10), context=100)]
+    assert sum(b.byte_seconds for b in idle_kv(gaps, 1, max_context=1000)) == 11_000
+    assert sum(b.byte_seconds for b in idle_kv(gaps, 1)) == 51_000
+
+
+def test_idle_kv_other_kinds():
+    gaps = [gap(10, ("Bash", 10)), gap(20, trigger="user")]
+    assert sum(b.byte_seconds for b in idle_kv(gaps, 1, kind="user")) == 20_000
+
+
+def test_top_share():
+    assert top_share([1, 1, 6, 2], 0.25) == 0.6
+    assert top_share([3, 1], 0.01) == 0.75

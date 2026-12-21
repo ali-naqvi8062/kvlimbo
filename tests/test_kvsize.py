@@ -1,6 +1,6 @@
 import pytest
 
-from kvlimbo.kvsize import kv_shape_from_config
+from kvlimbo.kvsize import kv_shape_from_config, max_context
 
 LLAMA_31_8B = {
     "hidden_size": 4096,
@@ -48,3 +48,9 @@ def test_dtype():
 def test_mla_rejected():
     with pytest.raises(ValueError):
         kv_shape_from_config({**LLAMA_31_8B, "kv_lora_rank": 512})
+
+
+def test_max_context():
+    assert max_context({"max_position_embeddings": 4096}) == 4096
+    assert max_context({"text_config": {"max_position_embeddings": 8192}}) == 8192
+    assert max_context(LLAMA_31_8B) is None

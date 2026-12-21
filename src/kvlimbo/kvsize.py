@@ -27,3 +27,7 @@ def kv_shape_from_config(config: dict) -> KVShape:
         num_kv_heads=config.get("num_key_value_heads") or num_heads,
         head_dim=config.get("head_dim") or config["hidden_size"] // num_heads,
     )
+
+
+def max_context(config: dict) -> int | None:
+    return config.get("text_config", config).get("max_position_embeddings")

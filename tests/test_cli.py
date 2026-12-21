@@ -82,3 +82,29 @@ def test_analyze(tmp_path, capsys):
 def test_analyze_missing_file(tmp_path, capsys):
     assert main(["analyze", str(tmp_path / "nope.jsonl")]) == 1
     assert "nope.jsonl" in capsys.readouterr().err
+
+
+def test_analyze_with_model(tmp_path, capsys):
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({**LLAMA_31_8B, "max_position_embeddings": 512}))
+    trace = write_trace(tmp_path / "trace.jsonl")
+
+    # 1024 tokens x 128 KiB for 20 s
+    assert main(["analyze", trace, "--model", str(cfg), "--max-context", "4096"]) == 0
+    out = capsys.readouterr().out
+    assert "capped at 4,096" in out
+    assert "10s to 1m" in out
+    assert "top 1% of sessions account for 100%" in out
+
+    assert main(["analyze", trace, "--model", str(cfg)]) == 0
+    assert "capped at 512" in capsys.readouterr().out
+
+
+def test_analyze_with_model_no_tool_waits(tmp_path, capsys):
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps(LLAMA_31_8B))
+    trace = tmp_path / "trace.jsonl"
+    trace.write_text(json.dumps(trace_row(0, [("user_message", 0), ("text", 5)])))
+
+    assert main(["analyze", str(trace), "--model", str(cfg)]) == 0
+    assert "no tool waits" in capsys.readouterr().out
