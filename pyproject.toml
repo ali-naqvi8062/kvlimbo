@@ -1,7 +1,7 @@
 [project]
 name = "kvlimbo"
 version = "0.0.1"
-description = "Replay real agent traces against LLM servers and measure KV cache behavior during tool calls"
+description = "Find out how much KV cache LLM agents leave idle while their tools run"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
