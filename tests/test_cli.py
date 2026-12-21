@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from kvlimbo.cli import fmt_bytes, fmt_duration, main
 
 LLAMA_31_8B = {
@@ -108,3 +110,27 @@ def test_analyze_with_model_no_tool_waits(tmp_path, capsys):
 
     assert main(["analyze", str(trace), "--model", str(cfg)]) == 0
     assert "no tool waits" in capsys.readouterr().out
+
+
+def test_analyze_plot(tmp_path, capsys):
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps(LLAMA_31_8B))
+    trace = write_trace(tmp_path / "trace.jsonl")
+    out = tmp_path / "idle.png"
+
+    assert main(["analyze", trace, "--model", str(cfg), "--plot", str(out)]) == 0
+    assert out.stat().st_size > 0
+    assert f"saved {out}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "extra,message",
+    [
+        (["--plot", "a.png"], "needs --model"),
+        (["--plot", "a.gif", "--model", "m"], "must end in"),
+        (["--plot", "missing/a.png", "--model", "m"], "no such directory"),
+    ],
+)
+def test_analyze_plot_bad_args(extra, message, capsys):
+    assert main(["analyze", "trace.jsonl", *extra]) == 1
+    assert message in capsys.readouterr().err

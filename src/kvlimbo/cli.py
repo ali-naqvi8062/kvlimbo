@@ -1,6 +1,7 @@
 import argparse
 import sys
 from dataclasses import replace
+from pathlib import Path
 
 from .analyze import IdleBucket, WaitStats, idle_kv, top_share, waits_by_kind, waits_by_tool
 from .hub import get_config
@@ -62,7 +63,29 @@ def cmd_kv_size(args: argparse.Namespace) -> int:
     return 0
 
 
+def model_name(model: str) -> str:
+    path = Path(model)
+    return path.resolve().parent.name if path.is_file() else path.name
+
+
+def check_plot_args(args: argparse.Namespace) -> None:
+    """Fail before the slow part."""
+    if not args.model:
+        raise ValueError("--plot needs --model to size the cache")
+    out = Path(args.plot)
+    if out.suffix not in (".png", ".svg", ".pdf"):
+        raise ValueError("--plot must end in .png, .svg or .pdf")
+    if not out.parent.is_dir():
+        raise FileNotFoundError(f"no such directory: {out.parent}")
+    try:
+        import matplotlib  # noqa: F401
+    except ImportError:
+        raise ValueError('--plot needs matplotlib: pip install "kvlimbo[plot]"') from None
+
+
 def cmd_analyze(args: argparse.Namespace) -> int:
+    if args.plot:
+        check_plot_args(args)
     # before the trace, which takes a while to load
     config = get_config(args.model) if args.model else None
     per_token = kv_shape_from_config(config).bytes_per_token(args.dtype) if config else None
@@ -87,6 +110,19 @@ def cmd_analyze(args: argparse.Namespace) -> int:
 
         per_session = [sum(b.byte_seconds for b in idle_kv(s.gaps(), per_token, limit)) for s in sessions]
         print(f"the top 1% of sessions account for {top_share(per_session, 0.01):.0%}")
+
+        if args.plot:
+            from .plot import plot_idle_kv
+
+            size = f"KV cache sized for {model_name(args.model)} ({args.dtype}"
+            size += f", up to {limit:,} tokens)" if limit else ")"
+            note = (
+                f"{sum(b.count for b in buckets):,} tool waits in {len(sessions):,} coding agent sessions.\n"
+                f"{size}, assuming it stays in memory for the whole wait.\n"
+                "Data: TraceLab (CC BY 4.0). Chart: kvlimbo."
+            )
+            plot_idle_kv(buckets, args.plot, note, args.theme)
+            print(f"saved {args.plot}")
     return 0
 
 
@@ -106,6 +142,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", help="also size the idle KV cache for this model")
     p.add_argument("--dtype", default="bfloat16", choices=sorted(DTYPE_BYTES))
     p.add_argument("--max-context", type=int, help="context cap in tokens (default: the model's limit)")
+    p.add_argument("--plot", metavar="FILE", help="save a chart as .png, .svg or .pdf (needs --model)")
+    p.add_argument("--theme", default="light", choices=["light", "dark"])
     p.set_defaults(func=cmd_analyze)
 
     args = parser.parse_args(argv)

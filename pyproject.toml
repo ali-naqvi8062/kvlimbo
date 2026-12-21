@@ -11,7 +11,8 @@ dependencies = []
 kvlimbo = "kvlimbo.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest"]
+plot = ["matplotlib>=3.8"]
+dev = ["pytest", "matplotlib>=3.8"]
 
 [build-system]
 requires = ["hatchling"]
