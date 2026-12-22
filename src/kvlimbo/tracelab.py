@@ -108,13 +108,18 @@ def load_tracelab(path: str | Path) -> list[Session]:
     agents: dict[str, str] = {}
     rounds: dict[str, dict[int, _Round]] = {}
     with opener(path, "rt", encoding="utf-8") as f:
-        for line in f:
-            row = json.loads(line)
-            session = rounds.setdefault(row["session_id"], {})
-            # a few sessions are listed twice under different projects
-            if row["round_index"] in session:
+        for n, line in enumerate(f, 1):
+            if not line.strip():
                 continue
-            parsed = _parse_round(row)
+            try:
+                row = json.loads(line)
+                session = rounds.setdefault(row["session_id"], {})
+                # a few sessions are listed twice under different projects
+                if row["round_index"] in session:
+                    continue
+                parsed = _parse_round(row)
+            except (KeyError, TypeError, json.JSONDecodeError) as e:
+                raise ValueError(f"{path}, line {n}: not a TraceLab row ({e!r})") from e
             if parsed:
                 session[row["round_index"]] = parsed
                 agents[row["session_id"]] = row["provider"]
@@ -127,4 +132,6 @@ def load_tracelab(path: str | Path) -> list[Session]:
         if ordered:
             steps = tuple(_to_step(p, c) for p, c in zip([None, *ordered], ordered))
             sessions.append(Session(id=sid, agent=agents[sid], steps=steps))
+    if not sessions:
+        raise ValueError(f"{path} has no sessions in it")
     return sessions

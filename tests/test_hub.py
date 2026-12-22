@@ -46,3 +46,12 @@ def test_get_config_local(tmp_path):
     (tmp_path / "config.json").write_text(json.dumps(CONFIG))
     assert hub.get_config(str(tmp_path)) == CONFIG
     assert hub.get_config(str(tmp_path / "config.json")) == CONFIG
+
+
+def test_repo_name_is_quoted(monkeypatch):
+    def fake_urlopen(req, timeout):
+        assert " " not in req.full_url
+        return FakeResponse(json.dumps(CONFIG).encode())
+
+    monkeypatch.setattr(hub.urllib.request, "urlopen", fake_urlopen)
+    assert hub.fetch_config("bad name") == CONFIG

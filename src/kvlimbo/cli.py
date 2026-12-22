@@ -63,6 +63,13 @@ def cmd_kv_size(args: argparse.Namespace) -> int:
     return 0
 
 
+def positive_int(s: str) -> int:
+    n = int(s)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return n
+
+
 def model_name(model: str) -> str:
     path = Path(model)
     return path.resolve().parent.name if path.is_file() else path.name
@@ -138,10 +145,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("analyze", help="how long agents wait between LLM calls in a trace")
     p.add_argument("trace", help="TraceLab JSONL file, gzipped or not")
-    p.add_argument("--top", type=int, default=10, help="number of tools to list")
+    p.add_argument("--top", type=positive_int, default=10, help="number of tools to list")
     p.add_argument("--model", help="also size the idle KV cache for this model")
     p.add_argument("--dtype", default="bfloat16", choices=sorted(DTYPE_BYTES))
-    p.add_argument("--max-context", type=int, help="context cap in tokens (default: the model's limit)")
+    p.add_argument("--max-context", type=positive_int, help="context cap in tokens (default: the model's limit)")
     p.add_argument("--plot", metavar="FILE", help="save a chart as .png, .svg or .pdf (needs --model)")
     p.add_argument("--theme", default="light", choices=["light", "dark"])
     p.set_defaults(func=cmd_analyze)
@@ -149,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except (PermissionError, FileNotFoundError, ValueError) as e:
+    except (OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 

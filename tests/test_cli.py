@@ -134,3 +134,15 @@ def test_analyze_plot(tmp_path, capsys):
 def test_analyze_plot_bad_args(extra, message, capsys):
     assert main(["analyze", "trace.jsonl", *extra]) == 1
     assert message in capsys.readouterr().err
+
+
+def test_analyze_bad_gzip(tmp_path, capsys):
+    path = tmp_path / "trace.jsonl.gz"
+    path.write_text("x")
+    assert main(["analyze", str(path)]) == 1
+    assert "error:" in capsys.readouterr().err
+
+
+def test_max_context_must_be_positive():
+    with pytest.raises(SystemExit):
+        main(["analyze", "t.jsonl", "--max-context", "0"])

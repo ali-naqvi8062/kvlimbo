@@ -1,6 +1,8 @@
 import gzip
 import json
 
+import pytest
+
 from kvlimbo.tracelab import load_tracelab
 
 
@@ -163,3 +165,18 @@ def test_earliest_copy_wins(tmp_path):
     sessions = {s.id: s for s in load(tmp_path, rows)}
     assert len(sessions["replay"].steps) == 1
     assert sessions["s1"].steps[0].tools[0].name == "Bash"
+
+
+@pytest.mark.parametrize("text", ['{"a": 1}', "hello", "[1]"])
+def test_other_files_are_rejected(tmp_path, text):
+    path = tmp_path / "other.jsonl"
+    path.write_text(json.dumps(FIRST) + "\n\n" + text)
+    with pytest.raises(ValueError, match="line 3: not a TraceLab row"):
+        load_tracelab(path)
+
+
+def test_empty_file(tmp_path):
+    path = tmp_path / "empty.jsonl"
+    path.write_text("")
+    with pytest.raises(ValueError, match="no sessions"):
+        load_tracelab(path)
