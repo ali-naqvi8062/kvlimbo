@@ -1,6 +1,6 @@
 [project]
 name = "kvlimbo"
-version = "0.0.1"
+dynamic = ["version"]
 description = "Find out how much KV cache LLM agents leave idle while their tools run"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -22,6 +22,9 @@ dev = ["pytest", "matplotlib>=3.8"]
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/kvlimbo/__init__.py"
 
 [tool.hatch.build.targets.sdist]
 only-include = ["src", "tests"]

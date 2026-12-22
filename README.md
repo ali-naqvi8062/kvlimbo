@@ -24,7 +24,7 @@ most of the idle memory.
 Python 3.10 or newer.
 
 ```
-pip install "kvlimbo[plot] @ git+https://github.com/ali-naqvi8062/kvlimbo"
+pip install "kvlimbo[plot]"
 ```
 
 Leave out `[plot]` if you don't need charts. There are no other dependencies.
@@ -104,6 +104,8 @@ It takes about 30 seconds. `kvlimbo analyze --help` lists the rest of the option
 ## Limitations
 
 - TraceLab is the only trace format supported so far.
+- Models that don't cache their full context the usual way aren't supported yet. That covers
+  DeepSeek-style MLA, sliding windows (gpt-oss, Mistral 7B v0.1) and linear attention.
 - Token counts come from the original models' tokenizers, not the target model's.
 - A shell command that waited for permission looks the same as one that was slow.
 - A few heavy sessions dominate. Without the top 1% of them, waits over a minute hold 64% of
