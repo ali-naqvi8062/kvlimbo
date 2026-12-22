@@ -14,12 +14,28 @@ class KVShape:
         return 2 * self.num_layers * self.num_kv_heads * self.head_dim * DTYPE_BYTES[dtype]
 
 
+def _keeps_full_context(config: dict) -> bool:
+    if any(t != "full_attention" for t in config.get("layer_types") or []):
+        return False
+    # some configs set a window but leave it switched off
+    if config.get("sliding_window") and config.get("use_sliding_window", True):
+        return False
+    return not any(k.startswith(("linear_num_", "mamba_")) for k in config)
+
+
 def kv_shape_from_config(config: dict) -> KVShape:
     # multimodal configs keep the language model under text_config
     config = config.get("text_config", config)
 
     if "kv_lora_rank" in config:
         raise ValueError("MLA models (DeepSeek-style) are not supported yet")
+
+    if not _keeps_full_context(config):
+        raise ValueError("models with sliding window or linear attention layers are not supported yet")
+
+    missing = {"num_attention_heads", "num_hidden_layers"} - config.keys()
+    if missing:
+        raise ValueError(f"config.json has no {' or '.join(sorted(missing))}")
 
     num_heads = config["num_attention_heads"]
     return KVShape(
